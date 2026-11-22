@@ -5,8 +5,8 @@
 
 Agents are truthful unless --liars is given: then that fraction of agents,
 chosen from --seed, bid --multiplier times their urgency. Urgencies and liars
-are drawn from --seed, so a run can be replayed exactly. Payments are
-currently placeholders (all zero), so lying costs nothing yet.
+are drawn from --seed, so a run can be replayed exactly. Payments are the
+staircase Myerson payments of protocol/payments.py (burned).
 
     python experiments/run_protocol.py --map ... --scen ... -k 40 --seed 1 \\
         --rule E --heat-model goal --heat-p 0.8 --liars 0.25 --multiplier 4

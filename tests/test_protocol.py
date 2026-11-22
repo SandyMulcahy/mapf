@@ -575,3 +575,42 @@ def test_prefer_free_changes_some_paths():
             instance, urgencies, 200, tiebreak_prefer_free=True
         )
     assert changed
+
+
+# ---------------------------------------------------------------- payments prep
+
+
+@pytest.mark.parametrize("rule", ["weighted", "additive"])
+def test_bid_threshold_inverts_priority_value(rule):
+    from mapf_gt.protocol.priority import bid_threshold, priority, priority_value
+
+    config = ProtocolConfig(priority_rule=rule, alpha=0.5)
+    for bid, delay, age in [(3.0, 1.2, 0), (7.5, 0.1, 4), (1.0, 2.0, 10)]:
+        value = priority_value(bid, delay, age, config)
+        assert priority(bid, delay, age, age, 0, config)[1] == value
+        assert bid_threshold(value, delay, age, config) == pytest.approx(bid)
+        # just above the threshold beats the target, just below does not
+        assert priority_value(bid + 1e-6, delay, age, config) > value
+        assert priority_value(bid - 1e-6, delay, age, config) < value
+
+
+def test_bid_threshold_is_clipped_at_zero():
+    from mapf_gt.protocol.priority import bid_threshold
+
+    # additive rule: age alone already beats a small target, so any bid wins
+    assert bid_threshold(1.0, 1.0, 10, ProtocolConfig(priority_rule="additive")) == 0.0
+
+
+def test_tick_record_ages_rebuild_the_priorities():
+    from mapf_gt.protocol.priority import priority_value
+
+    instance = load_instance(DATA / "toy-walls-8.map", DATA / "toy-walls-8.scen", 6)
+    config = ProtocolConfig(heat_model="goal")
+    result = run_protocol(
+        instance, make_bidding_agents(instance, draw_urgencies(6, 0)), config=config, max_episode_steps=60
+    )
+    assert any(any(tick.ages) for tick in result.ticks)  # ages actually grow
+    for tick in result.ticks:
+        assert len(tick.ages) == instance.num_agents
+        for bid, delay, age, prio in zip(tick.bids, tick.delays, tick.ages, tick.priorities):
+            assert prio[1] == pytest.approx(priority_value(bid, delay, age, config))

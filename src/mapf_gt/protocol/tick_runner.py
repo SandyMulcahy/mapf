@@ -94,6 +94,7 @@ class TickRecord:
     emergency: tuple[bool, ...]  # in the emergency tier this tick
     reserved: tuple[Cell, ...]  # cell each agent reserved for the next tick
     payments: tuple[float, ...]
+    ages: tuple[int, ...] = ()  # eps_i before the move (the age in the priority)
     messages: tuple[MessageLog, ...] = ()
     activations: int = 0
     max_push_chain: int = 0
@@ -172,6 +173,7 @@ class TickRunner:
             emergency=tuple(agent.priority[0] == 1 for agent in self.agents),
             reserved=tuple(reserved),
             payments=tuple(0.0 for _ in self.agents),
+            ages=tuple(agent.eps for agent in self.agents),
             messages=tuple(self.log),
             activations=activations,
             max_push_chain=max(self._depth.values(), default=0),
@@ -179,7 +181,7 @@ class TickRunner:
         )
         from .payments import critical_bids  # payments imports this module
 
-        payments = critical_bids(record, self.config)
+        payments = critical_bids(record, self.instance, self.config)
         for agent in self.agents:
             agent.end_tick(observations[agent.agent_id], payments[agent.agent_id])
         deciding += time.perf_counter() - started

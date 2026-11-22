@@ -160,6 +160,7 @@ def reference_pibt_step(
     dist_cache: dict[Cell, dict[Cell, int]] | None = None,
     t: int = 0,
     config=None,
+    fixed: dict[int, Cell] | None = None,
 ) -> list[Cell]:
     """One step of centralised PIBT, deterministic, as the protocol must match.
 
@@ -170,6 +171,10 @@ def reference_pibt_step(
     (tier, value, id) tuples); higher plans first. With a ``config`` whose
     ``random_tiebreak`` is on, candidates are first shuffled with the
     protocol's keyed permutation for tick ``t`` (``protocol/tiebreak.py``).
+
+    ``fixed`` maps agent ids to cells they are frozen on for the next step:
+    those agents are not planned or pushed, their cells are taken, and nobody
+    may swap with them (used by the payments' local reruns).
     """
     positions = [tuple(cell) for cell in positions]
     n = len(positions)
@@ -182,6 +187,9 @@ def reference_pibt_step(
     occupied_now = {cell: i for i, cell in enumerate(positions)}
     occupied_next: dict[Cell, int] = {}
     nxt: list[Cell | None] = [None] * n
+    for j, cell in (fixed or {}).items():
+        nxt[j] = tuple(cell)
+        occupied_next[tuple(cell)] = j
 
     def plan(i: int) -> bool:
         dist = cache[tuple(goals[i])]
@@ -223,7 +231,7 @@ def find_protocol_problems(run: "RunResult", check_pibt: bool = False) -> list[s
       * every message was delivered within ``comm_range``
       * each agent's reserved cell is where POGEMA actually put it
         (catches POGEMA silently resolving a collision)
-      * payments are >= 0 and never exceed the bid (individual rationality)
+      * payments are >= 0 and at most b_i (x_i - x_i(0)) (individual rationality)
       * with ``check_pibt``, the reserved cells equal centralised PIBT run
         with the same priorities (off by default: the event-driven protocol
         runs chains concurrently, so it may legitimately differ; use
@@ -258,8 +266,18 @@ def find_protocol_problems(run: "RunResult", check_pibt: bool = False) -> list[s
         for i, (paid, bid) in enumerate(zip(tick.payments, tick.bids)):
             if paid < -1e-9:
                 problems.append(f"t={k}: agent {i} has negative payment {paid}")
-            if paid > bid + 1e-9:
-                problems.append(f"t={k}: agent {i} pays {paid} > its bid {bid}")
+            if paid > 1e-9:
+                # individual rationality: p_i <= b_i (x_i - x_i(0)), x from the
+                # payments' own local rerun
+                from .protocol.payments import allocation
+
+                gain = allocation(tick, instance, run.config, i, bid, dist_cache) - allocation(
+                    tick, instance, run.config, i, 0.0, dist_cache
+                )
+                if paid > bid * gain + 1e-9:
+                    problems.append(
+                        f"t={k}: agent {i} pays {paid} > b_i (x_i - x_i(0)) = {bid * gain}"
+                    )
 
         if check_pibt:
             expected = reference_pibt_step(

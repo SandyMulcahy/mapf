@@ -21,7 +21,7 @@ src/mapf_gt/
   protocol/priority.py    priority and ageing rules (default: rule E), shared with the oracle
   protocol/heatmap_delay.py public delay d_i from a heatmap (heat_model: none, symmetric, goal, keskin)
   protocol/tiebreak.py    candidate order: pypibt order, keyed random tie-break (random_tiebreak), free cells first (tiebreak_prefer_free)
-  protocol/payments.py    per-tick payments (placeholder: everyone pays 0)
+  protocol/payments.py    per-tick staircase Myerson payments (local PIBT reruns)
   solvers/cbs.py          optimal CBS in pure Python, for small instances
   solvers/pibt.py         wrapper for a Python implementation of PIBT
   solvers/urgency_pibt.py PIBT with true urgencies as priorities (oracle baseline)
@@ -84,9 +84,12 @@ Each tick, `protocol.TickRunner` runs four phases in order:
 
 The runner only routes messages and keeps time; it never decides a move.
 Current simplifications: the heatmap prediction is a placeholder (no
-congestion predicted, so `d` is the plain one-step cost of waiting), and
-payments are placeholders (everyone pays 0). The
-mechanism is not truthful until real critical-bid payments replace them.
+congestion predicted, so `d` is the plain one-step cost of waiting). Payments
+are a staircase Myerson payment over the outcome x_i in {-2, -1, 0} (ticks
+lost this step): for each level up to x_i, the lowest bid that still reaches
+it, found by rerunning PIBT for the agents within range r (others frozen on
+their reserved cells). Truthfulness per step needs x_i to be monotone in the
+bid, which is not yet checked.
 
 Run the protocol on one instance, validate it and watch it:
 
@@ -104,7 +107,7 @@ Options: `--seed`, `--range`, `--alpha`, `--emergency W`, `--no-show`.
 - every message stayed within range;
 - each agent ended up where it reserved, which catches POGEMA silently
   resolving a collision;
-- payments are never negative and never exceed the bid.
+- payments are never negative and at most b_i (x_i - x_i(0)) (individual rationality).
 
 Because chains run concurrently, a tick can differ from centralised PIBT with
 the same priorities. `validate.pibt_divergence(run)` measures how often
