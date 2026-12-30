@@ -87,9 +87,9 @@ Current simplifications: the heatmap prediction is a placeholder (no
 congestion predicted, so `d` is the plain one-step cost of waiting). Payments
 are a staircase Myerson payment over the outcome x_i in {-2, -1, 0} (ticks
 lost this step): for each level up to x_i, the lowest bid that still reaches
-it, found by rerunning PIBT for the agents within range r (others frozen on
-their reserved cells). Truthfulness per step needs x_i to be monotone in the
-bid, which is not yet checked.
+it, found by rerunning PIBT for the agents within range r (others parked on
+the cells they start the tick on). Truthfulness per step needs x_i to be
+monotone in the bid; `experiments/monotonicity.py` checks this.
 
 Run the protocol on one instance, validate it and watch it:
 

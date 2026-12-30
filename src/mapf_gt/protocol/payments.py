@@ -9,11 +9,14 @@ still gets outcome >= l; the payment is p_i = sum_l theta_i^l (burned).
 
 Counterfactual outcomes come from a LOCAL rerun of PIBT
 (validate.reference_pibt_step): only the agents within comm_range r of i
-(i included) are replanned; everyone else is frozen on the cell it actually
-reserved this tick. Everything i uses is therefore within radius r, as for the
-rest of the protocol; the price is that x_i is an estimate when a push chain
-would have left the radius. The outcome at the true bid comes from the same
-rerun, so every x_i(b) is from one function.
+(i included) are replanned; everyone else is parked on the cell it stands on at
+the start of the tick. Starting cells are distinct, so no parked agent holds a
+replanned agent's cell and staying put is always legal, and they are fixed
+before anyone bids, so i's bid cannot influence them. (i does need to know which
+cells at distance r + 1 are occupied.) The price is that x_i is an estimate: the
+parked agents may really have moved, or a push chain left the radius. The
+outcome at the true bid comes from the same rerun, so every x_i(b) is from one
+function.
 """
 
 from __future__ import annotations
@@ -47,16 +50,16 @@ def local_agents(record: TickRecord, config: ProtocolConfig, i: int) -> list[int
     ]
 
 
-def allocation(
+def local_rerun(
     record: TickRecord,
     instance: Instance,
     config: ProtocolConfig,
     i: int,
     bid: float,
     dist_cache: DistCache | None = None,
-) -> int:
+) -> list[Cell]:
     # In:  one tick's record and agent i's counterfactual bid (others' bids fixed).
-    # Out: x_i from rerunning PIBT within radius r of i, with i's priority rebuilt from that bid.
+    # Out: every agent's next cell: PIBT within radius r of i, everyone else parked where it stands.
     from ..validate import reference_pibt_step  # validate imports the protocol package
 
     cache = dist_cache if dist_cache is not None else {}
@@ -67,12 +70,25 @@ def allocation(
     tier, _, _ = priorities[i]
     priorities[i] = (tier, priority_value(bid, record.delays[i], record.ages[i], config), i)
     local = set(local_agents(record, config, i))
-    fixed = {j: tuple(cell) for j, cell in enumerate(record.reserved) if j not in local}
-    nxt = reference_pibt_step(
+    fixed = {j: tuple(cell) for j, cell in enumerate(record.positions) if j not in local}
+    return reference_pibt_step(
         instance.grid, record.positions, instance.goals, priorities, cache, record.t, config, fixed
     )
+
+
+def allocation(
+    record: TickRecord,
+    instance: Instance,
+    config: ProtocolConfig,
+    i: int,
+    bid: float,
+    dist_cache: DistCache | None = None,
+) -> int:
+    # In:  one tick's record and agent i's counterfactual bid (others' bids fixed).
+    # Out: x_i in the local rerun at that bid.
+    new = local_rerun(record, instance, config, i, bid, dist_cache)[i]
     goal = tuple(instance.goals[i])
-    return outcome(tuple(record.positions[i]), tuple(nxt[i]), goal, cache[goal])
+    return outcome(tuple(record.positions[i]), tuple(new), goal, distances_to(instance.grid, goal))
 
 
 def candidate_thresholds(record: TickRecord, config: ProtocolConfig, i: int) -> list[float]:

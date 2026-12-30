@@ -14,6 +14,7 @@ from mapf_gt.protocol.payments import (  # noqa: E402
     candidate_thresholds,
     critical_bids,
     local_agents,
+    local_rerun,
     outcome,
 )
 from mapf_gt.protocol.priority import priority_value  # noqa: E402
@@ -82,9 +83,9 @@ def test_payment_does_not_depend_on_own_bid():
         assert critical_bids(record, instance, config)[0] == pytest.approx(2.0)
 
 
-def test_agents_out_of_range_are_frozen():
+def test_agents_out_of_range_are_parked():
     config = ProtocolConfig(comm_range=2)
-    # C at (0,3) is 4 from A and 2 from B: frozen (on the cell it stays on) in
+    # C at (0,3) is 4 from A and 2 from B: parked where it stands in
     # A's rerun, replanned in B's
     instance, record = cross_record(config, extra=[((0, 3), (2, 3), (0, 3))])
     assert local_agents(record, config, 0) == [0, 1]
@@ -124,3 +125,27 @@ def test_payments_match_brute_force_and_pass_checks(map_name):
             assert 0.0 <= tick.payments[i] <= 2 * tick.bids[i] + 1e-9
             paid_any |= tick.payments[i] > 0
     assert paid_any
+
+
+def test_parked_agents_hold_their_starting_cells():
+    """C is out of A's range and really moves away, but A's rerun keeps it at
+    (0,3): what C reserved this tick must not matter."""
+    config = ProtocolConfig(comm_range=2)
+    for reserved in ((0, 3), (1, 3)):
+        instance, record = cross_record(config, extra=[((0, 3), (2, 3), reserved)])
+        assert tuple(local_rerun(record, instance, config, 0, 6.0)[2]) == (0, 3)
+
+
+def test_reruns_never_put_two_agents_on_one_cell():
+    """Holds for any bid, so staying put is always legal in a rerun. (Parking
+    agents on their reserved cells broke this.)"""
+    instance = load_instance(DATA / "monotone-8.map", DATA / "monotone-8.scen", 8)
+    config = ProtocolConfig(comm_range=2)
+    result = run_protocol(
+        instance, make_bidding_agents(instance, draw_urgencies(8, 1)), config=config, max_episode_steps=60
+    )
+    for tick in result.ticks:
+        for i in range(instance.num_agents):
+            for bid in (0.0, tick.bids[i], 1e6):
+                cells = [tuple(c) for c in local_rerun(tick, instance, config, i, bid)]
+                assert len(set(cells)) == len(cells)
